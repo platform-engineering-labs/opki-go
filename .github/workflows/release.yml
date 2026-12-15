@@ -1,0 +1,88 @@
+name: Release
+
+# Creates a GitHub release, and the git tag it names, from the main branch. The
+# tag is the module version: `go get github.com/platform-engineering-labs/opki-go@v1.2.3`.
+# Started by hand: Actions -> Release -> Run workflow, with the version to release.
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "The version to release, as a semver tag: v1.2.3 or v1.2.3-rc.1"
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+env:
+  VERSION: ${{ inputs.version }}
+
+jobs:
+  # Nothing is tagged or published unless every check here passes.
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Releases are cut from main
+        if: github.ref != 'refs/heads/main'
+        run: |
+          echo "::error::run this workflow from the main branch, not ${{ github.ref_name }}"
+          exit 1
+      - name: The version is a semver tag
+        run: |
+          if ! [[ "$VERSION" =~ ^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-[0-9A-Za-z.-]+)?$ ]]; then
+            echo "::error::'$VERSION' is not a semver tag like v1.2.3 or v1.2.3-rc.1"
+            exit 1
+          fi
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: The tag does not exist yet
+        run: |
+          if git rev-parse -q --verify "refs/tags/$VERSION" >/dev/null; then
+            echo "::error::tag $VERSION already exists"
+            exit 1
+          fi
+      - name: The major version matches the module path
+        run: |
+          # Go requires a /vN suffix on the module path from v2 on
+          major="${VERSION#v}"; major="${major%%.*}"
+          module=$(go list -m)
+          if [ "$major" -ge 2 ] && [[ "$module" != */v$major ]]; then
+            echo "::error::$VERSION needs the module path to end in /v$major, but it is $module"
+            exit 1
+          fi
+          if [ "$major" -lt 2 ] && [[ "$module" =~ /v[0-9]+$ ]]; then
+            echo "::error::the module path $module names a major version, but the release is $VERSION"
+            exit 1
+          fi
+      - uses: actions/setup-go@v5
+        with:
+          go-version: stable
+      - run: test -z "$(gofmt -l .)" || { gofmt -l .; exit 1; }
+      - run: go vet ./...
+      - run: go mod tidy -diff
+      - run: go test -race ./...
+      - run: go run golang.org/x/vuln/cmd/govulncheck@latest ./...
+
+  release:
+    needs: verify
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write # to create the tag and the release
+    steps:
+      - uses: actions/checkout@v4
+      - name: Create the tag and the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          flags=()
+          case "$VERSION" in *-*) flags+=(--prerelease) ;; esac
+          gh release create "$VERSION" \
+            --target "${{ github.sha }}" \
+            --title "$VERSION" \
+            --generate-notes \
+            "${flags[@]}"
