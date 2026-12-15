@@ -1,0 +1,36 @@
+name: Live
+
+# Tests against real DNS and the Route 53 test zone (test.opki.platform.engineering).
+# Not run for pull requests: they use AWS credentials and depend on DNS propagation.
+on:
+  schedule:
+    - cron: "47 6 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  id-token: write # to assume the AWS role through OIDC
+
+concurrency:
+  group: live
+  cancel-in-progress: false
+
+jobs:
+  live:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      OPKI_LIVE: "1"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: stable
+      - name: DNS only (no credentials)
+        run: go test -v -run TestLive ./resolver/
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ vars.AWS_ROLE_ARN }}
+          aws-region: us-west-2
+      - name: Publish, verify and revoke in the test zone
+        run: go test -v -run TestLive ./route53/
