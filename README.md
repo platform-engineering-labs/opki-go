@@ -155,7 +155,8 @@ OPKI_RS_BIN=../opki-rs/target/debug/opki go test -run TestRustInterop .
 ```
 
 `testdata/vectors` is copied from the Rust repository, which generates it. Update it from there when the
-cases change.
+cases change. The Interop workflow fails if the two copies differ, and runs the interop test against a
+freshly built Rust binary on every push and every night.
 
 ## License
 
