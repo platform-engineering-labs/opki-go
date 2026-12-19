@@ -5,8 +5,8 @@ while the version is 0.x, a minor release may change the API.
 
 ## v0.1.0 - 2026-12-15
 
-The first release: the Go implementation of [opki](https://github.com/platform-engineering-labs/opki-rs),
-as a library. It follows the formats and rules of opki-rs v0.1.0, passes the same test vectors, and
+The first release: the Go implementation of [opki](https://github.com/platform-engineering-labs/opki),
+as a library. It follows the formats and rules of opki v0.1.0, passes the same test vectors, and
 interoperates with it in both directions.
 
 - `opki`: keys and signatures in `ed25519`, `ecdsa-p256` and `rsa-sha256`; certificates checked against
@@ -18,6 +18,6 @@ interoperates with it in both directions.
   NSEC and NSEC3 proofs of absence, using the system's resolvers with public ones as a fallback.
 - `opki/route53`: publishing to Amazon Route 53.
 - Keys are any `crypto.Signer`, so a key in a KMS or HSM is used like one in memory.
-- Errors carry the stable codes shared with opki-rs.
+- Errors carry the stable codes shared with the Rust implementation.
 
-There is no command line in this repository; use the `opki` binary from opki-rs.
+There is no command line in this repository; use the `opki` binary from the opki repository.

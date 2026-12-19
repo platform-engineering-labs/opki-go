@@ -15,7 +15,7 @@ import (
 // TestRustInterop checks both directions against the Rust implementation's
 // command line. It runs only when OPKI_RS_BIN names the opki binary:
 //
-//	OPKI_RS_BIN=../opki-rs/target/debug/opki go test -run TestRustInterop .
+//	OPKI_RS_BIN=../opki/target/debug/opki go test -run TestRustInterop .
 func TestRustInterop(t *testing.T) {
 	bin := os.Getenv("OPKI_RS_BIN")
 	if bin == "" {

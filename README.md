@@ -6,7 +6,7 @@ A domain runs its own X.509 certificate authority, publishes its certificates in
 signs artifacts that anyone can verify against them. No outside authority signs the root: what makes a
 key trusted for `acme.com` is that `acme.com`'s own signed zone publishes it.
 
-This is the Go implementation of [opki](https://github.com/platform-engineering-labs/opki-rs). It is a
+This is the Go implementation of [opki](https://github.com/platform-engineering-labs/opki). It is a
 library only; the `opki` command line lives in the Rust repository, along with the design document that
 specifies the formats, the DNS records and the verification algorithm. Both implementations pass the same
 test vectors and interoperate: either one verifies what the other signs and reads the certificates the
@@ -151,7 +151,7 @@ OPKI_LIVE=1 go test ./resolver/
 OPKI_LIVE=1 AWS_PROFILE=<profile> go test ./route53/
 
 # both directions against the Rust command line
-OPKI_RS_BIN=../opki-rs/target/debug/opki go test -run TestRustInterop .
+OPKI_RS_BIN=../opki/target/debug/opki go test -run TestRustInterop .
 ```
 
 `testdata/vectors` is copied from the Rust repository, which generates it. Update it from there when the

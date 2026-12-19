@@ -1,8 +1,8 @@
 name: Interop
 
-# Holds this implementation to the Rust one (opki-rs): the shared test vectors
+# Holds this implementation to the Rust one (opki): the shared test vectors
 # must be the same files, and each side must read and verify what the other
-# produces. Runs nightly as well, because a change in opki-rs starts no
+# produces. Runs nightly as well, because a change in opki starts no
 # workflow here.
 on:
   push:
@@ -30,12 +30,12 @@ jobs:
           path: opki-go
       - uses: actions/checkout@v4
         with:
-          repository: platform-engineering-labs/opki-rs
-          path: opki-rs
-      - name: The test vectors are the ones opki-rs generates
+          repository: platform-engineering-labs/opki
+          path: opki
+      - name: The test vectors are the ones opki generates
         run: |
-          if ! diff -r opki-rs/testdata/vectors opki-go/testdata/vectors; then
-            echo "::error::testdata/vectors differs from opki-rs: copy the files from there"
+          if ! diff -r opki/testdata/vectors opki-go/testdata/vectors; then
+            echo "::error::testdata/vectors differs from the opki repository: copy the files from there"
             exit 1
           fi
       - uses: actions/setup-go@v5
@@ -45,14 +45,14 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
         with:
-          workspaces: opki-rs
+          workspaces: opki
       - name: Build the opki command line
-        working-directory: opki-rs
+        working-directory: opki
         run: cargo build --locked
       - name: Each implementation reads and verifies the other's output
         working-directory: opki-go
         env:
-          OPKI_RS_BIN: ${{ github.workspace }}/opki-rs/target/debug/opki
+          OPKI_RS_BIN: ${{ github.workspace }}/opki/target/debug/opki
         run: |
           go test -run TestRustInterop -v . | tee interop.log
           # the test skips itself without the binary; here that would be a silent pass
