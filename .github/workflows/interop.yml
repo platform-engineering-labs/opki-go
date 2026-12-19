@@ -25,10 +25,10 @@ jobs:
   interop:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           path: opki-go
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           repository: platform-engineering-labs/opki
           path: opki
@@ -38,7 +38,7 @@ jobs:
             echo "::error::testdata/vectors differs from the opki repository: copy the files from there"
             exit 1
           fi
-      - uses: actions/setup-go@v5
+      - uses: actions/setup-go@v7
         with:
           go-version: stable
           cache-dependency-path: opki-go/go.sum
