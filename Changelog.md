@@ -3,6 +3,14 @@
 Notable changes to opki-go, newest first. Versions follow [semantic versioning](https://semver.org);
 while the version is 0.x, a minor release may change the API.
 
+## v0.1.1 - 2026-12-19
+
+No change to the library.
+
+- The Rust implementation's repository is now `platform-engineering-labs/opki` (it was `opki-rs`);
+  the documentation and the interop workflow follow it.
+- This changelog.
+
 ## v0.1.0 - 2026-12-15
 
 The first release: the Go implementation of [opki](https://github.com/platform-engineering-labs/opki),
