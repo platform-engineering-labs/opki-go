@@ -135,6 +135,37 @@ err = backend.Apply(ctx, changes)
 
 Revoking a certificate is leaving it out of `DesiredRecords`: the plan then deletes its record.
 
+## Repositories and file signatures
+
+A domain can also say where its repositories are, and publish signatures over files that carry none
+of their own: a program fetched by a setup script, for one. Both are looked up with DNSSEC like the
+certificates, and follow a domain's delegation.
+
+```go
+// where is acme.com/tools?
+repos, err := resolver.ResolveRepos(ctx, domain)
+for _, repo := range repos.Records {
+	fmt.Println(repo.Name, repo.URI)
+}
+
+// the builds acme.com publishes for the file called "ops"
+builds, err := resolver.ResolveSigned(ctx, domain, "ops")
+for _, build := range builds.Records {
+	if build.Tags["os"] != "linux" || build.Tags["arch"] != "arm64" {
+		continue
+	}
+	// build.URI is where it is; build.Envelope verifies like any other
+	verified, err := verifier.VerifyDigest(ctx, opki.DigestOf(file), build.Envelope, domain)
+}
+```
+
+The URI of a repository and the tags of a build mean nothing to opki: they are for whoever uses
+them. The signature covers the file, not the record, so the location and the tags are to be trusted
+as far as the zone they were read from.
+
+To publish them, add `RepoRecords` and `SignedRecords` to what `Plan` is given. Leaving a build out
+withdraws it.
+
 ## Development
 
 ```sh

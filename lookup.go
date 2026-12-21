@@ -207,3 +207,71 @@ func Refresh(ctx context.Context, lookup Lookup, trust *DomainTrust, now time.Ti
 	}
 	return fresh, nil
 }
+
+// Found is what a domain publishes at one name, and how long that answer is
+// good for.
+//
+// It is not part of a [DomainTrust]: nothing about verifying a signature
+// depends on it. Whoever asked keeps it, until ExpiresAt at the latest.
+type Found[T any] struct {
+	// Domain is the domain that was asked about.
+	Domain Domain
+	// Authority is where its records were found: the domain itself unless it
+	// delegates.
+	Authority Domain
+	// Records is what is published. It is empty when the name is proven not
+	// to exist.
+	Records   []T
+	FetchedAt time.Time
+	// ExpiresAt is FetchedAt plus the smallest TTL among the answers used.
+	ExpiresAt time.Time
+}
+
+// resolveUnder reads one record set under a domain's authority, following its
+// delegation.
+func resolveUnder[T any](ctx context.Context, lookup Lookup, domain Domain, now time.Time,
+	name func(authority Domain) (string, error), parse func(values []string) ([]T, error)) (*Found[T], error) {
+	ttl := minTTL(math.MaxUint32)
+	authority, _, err := resolveAuthority(ctx, lookup, domain, &ttl)
+	if err != nil {
+		return nil, err
+	}
+	recordName, err := name(authority)
+	if err != nil {
+		return nil, err
+	}
+	answer, err := lookup.LookupTXT(ctx, recordName)
+	if err != nil {
+		return nil, err
+	}
+	ttl.see(answer.TTL)
+	found := &Found[T]{Domain: domain, Authority: authority, Records: []T{}}
+	if !answer.Absent {
+		if found.Records, err = parse(answer.Values); err != nil {
+			return nil, err
+		}
+	}
+	found.FetchedAt = now
+	found.ExpiresAt = found.FetchedAt.Add(time.Duration(ttl) * time.Second)
+	return found, nil
+}
+
+// ResolveRepos looks up the repositories domain publishes, by name.
+//
+// It follows one delegation hop, like every lookup for a domain. A domain that
+// publishes no repositories gives an empty list; a domain with no opki records
+// at all is an error.
+func ResolveRepos(ctx context.Context, lookup Lookup, domain Domain, now time.Time) (*Found[Repo], error) {
+	return resolveUnder(ctx, lookup, domain, now,
+		func(authority Domain) (string, error) { return RepoName(authority), nil }, ParseRepos)
+}
+
+// ResolveSigned looks up the signatures domain publishes over the builds of
+// the file called name.
+//
+// Nothing is verified here beyond DNSSEC: each entry holds an envelope, to be
+// checked against the file like any other.
+func ResolveSigned(ctx context.Context, lookup Lookup, domain Domain, name string, now time.Time) (*Found[Signed], error) {
+	return resolveUnder(ctx, lookup, domain, now,
+		func(authority Domain) (string, error) { return SigName(authority, name) }, ParseSigned)
+}

@@ -290,3 +290,14 @@ func (r *Resolver) ResolveChain(ctx context.Context, domain opki.Domain, signer 
 func (r *Resolver) Refresh(ctx context.Context, trust *opki.DomainTrust) (*opki.DomainTrust, error) {
 	return opki.Refresh(ctx, r, trust, r.now())
 }
+
+// ResolveRepos looks up the repositories domain publishes, by name.
+func (r *Resolver) ResolveRepos(ctx context.Context, domain opki.Domain) (*opki.Found[opki.Repo], error) {
+	return opki.ResolveRepos(ctx, r, domain, r.now())
+}
+
+// ResolveSigned looks up the signatures domain publishes over the builds of
+// the file called name.
+func (r *Resolver) ResolveSigned(ctx context.Context, domain opki.Domain, name string) (*opki.Found[opki.Signed], error) {
+	return opki.ResolveSigned(ctx, r, domain, name, r.now())
+}

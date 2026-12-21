@@ -43,6 +43,12 @@
 // ResolveChain and Refresh are the lookup logic, generic over anything that
 // implements Lookup.
 //
+// A domain can say two more things in DNS, beside its trust and not part of
+// it: where its repositories are (Repo, RepoRecords, ParseRepos, ResolveRepos)
+// and signatures over the builds of a file that carries none of its own
+// (Signed, SignedRecords, ParseSigned, ResolveSigned). A lookup returns a
+// Found with its own expiry.
+//
 // The subpackages are ca (authoring certificates), resolver (the
 // DNSSEC-validating resolver) and route53 (publishing to Amazon Route 53).
 //

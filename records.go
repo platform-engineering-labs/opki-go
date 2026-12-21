@@ -4,6 +4,7 @@ import (
 	"encoding/base64"
 	"fmt"
 	"slices"
+	"sort"
 	"strconv"
 	"strings"
 )
@@ -328,4 +329,331 @@ func TXTPresentation(value string) string {
 		out.WriteByte('"')
 	}
 	return out.String()
+}
+
+// maxURI is the longest URI a record may carry.
+const maxURI = 2048
+
+// RepoName returns "_repo._opki.<authority>": where a domain's repository
+// records are published.
+func RepoName(authority Domain) string { return "_repo._opki." + authority.String() }
+
+// SigName returns "<name>._sig._opki.<authority>": where the signatures over
+// the builds of a named file are published.
+//
+// It fails if name is not a DNS label: 1 to 63 characters of a-z, 0-9 and
+// '-', not starting or ending with a hyphen.
+func SigName(authority Domain, name string) (string, error) {
+	if err := checkLabel(name); err != nil {
+		return "", err
+	}
+	return name + "._sig._opki." + authority.String(), nil
+}
+
+// checkLabel checks a name that is used as one DNS label.
+func checkLabel(name string) error {
+	if len(name) == 0 || len(name) > 63 {
+		return errorf(CodeInvalidName, "invalid name: must be 1 to 63 characters")
+	}
+	for i := 0; i < len(name); i++ {
+		c := name[i]
+		if !(c >= 'a' && c <= 'z') && !(c >= '0' && c <= '9') && c != '-' {
+			return errorf(CodeInvalidName, "invalid name: may contain only lowercase letters, digits and hyphens")
+		}
+	}
+	if name[0] == '-' || name[len(name)-1] == '-' {
+		return errorf(CodeInvalidName, "invalid name: must not start or end with a hyphen")
+	}
+	return nil
+}
+
+// isTagText reports whether every byte is a visible ASCII character other
+// than ';', which separates the tags of a record.
+func isTagText(text string) bool {
+	for i := 0; i < len(text); i++ {
+		if c := text[i]; c < 0x21 || c > 0x7e || c == ';' {
+			return false
+		}
+	}
+	return true
+}
+
+func isLetter(c byte) bool { return c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' }
+
+// checkURI checks a location as a record carries it: a URI with a scheme,
+// opaque beyond that. It returns what is wrong, or "".
+func checkURI(uri string) string {
+	if len(uri) > maxURI {
+		return "the URI is longer than 2048 characters"
+	}
+	if !isTagText(uri) {
+		return "the URI has whitespace, a ';' or a character that is not visible ASCII"
+	}
+	scheme, rest, found := strings.Cut(uri, ":")
+	if !found || scheme == "" || !isLetter(scheme[0]) {
+		return "the URI has no scheme"
+	}
+	for i := 1; i < len(scheme); i++ {
+		c := scheme[i]
+		if !isLetter(c) && !(c >= '0' && c <= '9') && c != '+' && c != '-' && c != '.' {
+			return "the URI has no scheme"
+		}
+	}
+	if rest == "" {
+		return "the URI has nothing after its scheme"
+	}
+	return ""
+}
+
+// Repo is a repository a domain publishes: a name, and where it is.
+//
+// The URI is opaque here. What its scheme and path mean is for whoever uses
+// the repository.
+type Repo struct {
+	// Name is 1 to 63 characters of a-z, 0-9 and '-'.
+	Name string `json:"name"`
+	URI  string `json:"uri"`
+}
+
+// NewRepo returns a repository. It fails if the name is not a label, or the
+// URI has no scheme or has a character a record cannot hold.
+func NewRepo(name, uri string) (Repo, error) {
+	if err := checkLabel(name); err != nil {
+		return Repo{}, err
+	}
+	if why := checkURI(uri); why != "" {
+		return Repo{}, recordError("%s", why)
+	}
+	return Repo{Name: name, URI: uri}, nil
+}
+
+// RepoRecords returns the record set that publishes a domain's repositories
+// under authority. It fails if there are none, a repository is not valid, or
+// two have the same name.
+func RepoRecords(authority Domain, repos []Repo, ttl uint32) (TXTRRset, error) {
+	if len(repos) == 0 {
+		return TXTRRset{}, recordError("there are no repositories to publish")
+	}
+	names := map[string]bool{}
+	set := TXTRRset{Name: RepoName(authority), TTL: ttl}
+	for _, repo := range repos {
+		if _, err := NewRepo(repo.Name, repo.URI); err != nil {
+			return TXTRRset{}, err
+		}
+		if names[repo.Name] {
+			return TXTRRset{}, recordError("two repositories are named %q", repo.Name)
+		}
+		names[repo.Name] = true
+		set.Values = append(set.Values, fmt.Sprintf("v=%s; k=repo; n=%s; u=%s", recordVersion, repo.Name, repo.URI))
+	}
+	return set, nil
+}
+
+// ParseRepos reads the record set at "_repo._opki.<authority>": the
+// repositories, by name.
+//
+// It fails closed: a malformed repository record, or two with the same name,
+// is an error. Values that are not repository records are ignored.
+func ParseRepos(values []string) ([]Repo, error) {
+	byName := map[string]Repo{}
+	for _, value := range values {
+		tags, err := parseTags(value)
+		if err != nil {
+			return nil, err
+		}
+		if tags == nil {
+			continue
+		}
+		kind, ok := tags["k"]
+		if !ok {
+			return nil, recordError("record without a k")
+		}
+		if kind != "repo" {
+			continue
+		}
+		name, ok := tags["n"]
+		if !ok {
+			return nil, recordError("repository record without an n")
+		}
+		uri, ok := tags["u"]
+		if !ok {
+			return nil, recordError("repository record without a u")
+		}
+		if checkLabel(name) != nil {
+			return nil, recordError("%q is not a repository name", name)
+		}
+		if why := checkURI(uri); why != "" {
+			return nil, recordError("%s", why)
+		}
+		if _, dup := byName[name]; dup {
+			return nil, recordError("two repositories are named %q", name)
+		}
+		byName[name] = Repo{Name: name, URI: uri}
+	}
+	names := make([]string, 0, len(byName))
+	for name := range byName {
+		names = append(names, name)
+	}
+	sort.Strings(names)
+	repos := make([]Repo, 0, len(names))
+	for _, name := range names {
+		repos = append(repos, byName[name])
+	}
+	return repos, nil
+}
+
+// signedTags are the tags of a signature record that say where the file is
+// and who signed it.
+var signedTags = map[string]bool{"v": true, "k": true, "u": true, "alg": true, "id": true, "at": true, "d": true, "s": true}
+
+// Signed is a signature a domain publishes for one build of a named file:
+// where the build is, an envelope over its bytes, and whatever else the record
+// says.
+//
+// The other tags are handed back as they are written. They are for whoever
+// agrees on their meaning, such as a version and a platform by which to pick
+// a build. The signature does not cover them: they are to be trusted as far
+// as the record itself is, which is as far as the zone it was read from.
+type Signed struct {
+	URI      string    `json:"uri"`
+	Envelope *Envelope `json:"envelope"`
+	// Tags holds every tag of the record that is not one of opki's own.
+	Tags map[string]string `json:"tags"`
+}
+
+// value returns the record's value: opki's tags in a fixed order, then the
+// others by name.
+func (s Signed) value() string {
+	var out strings.Builder
+	fmt.Fprintf(&out, "v=%s; k=sig; u=%s; alg=%s; id=%s; at=%s; d=%s; s=%s",
+		recordVersion, s.URI, s.Envelope.Algorithm, s.Envelope.KeyID, formatTimestamp(s.Envelope.SignedAt),
+		s.Envelope.Digest, base64.StdEncoding.EncodeToString(s.Envelope.Signature))
+	names := make([]string, 0, len(s.Tags))
+	for name := range s.Tags {
+		names = append(names, name)
+	}
+	sort.Strings(names)
+	for _, name := range names {
+		fmt.Fprintf(&out, "; %s=%s", name, s.Tags[name])
+	}
+	return out.String()
+}
+
+// check checks that the record can be written and read back as itself.
+func (s Signed) check() error {
+	if s.Envelope == nil {
+		return recordError("a signature record needs an envelope")
+	}
+	if why := checkURI(s.URI); why != "" {
+		return recordError("%s", why)
+	}
+	for name, value := range s.Tags {
+		named := len(name) >= 1 && len(name) <= 32 && name[0] >= 'a' && name[0] <= 'z'
+		for i := 1; named && i < len(name); i++ {
+			c := name[i]
+			named = c >= 'a' && c <= 'z' || c >= '0' && c <= '9' || c == '-' || c == '_'
+		}
+		if !named {
+			return recordError("%q is not a tag name: use up to 32 lowercase letters, digits, '-' and '_', starting with a letter", name)
+		}
+		if signedTags[name] {
+			return recordError("the tag %q is one of opki's own", name)
+		}
+		if value == "" || len(value) > 255 || !isTagText(value) {
+			return recordError("the value of %q must be 1 to 255 visible ASCII characters, without ';'", name)
+		}
+	}
+	return nil
+}
+
+// SignedRecords returns the record set that publishes the signatures over the
+// builds of the file called name under authority. It fails if there are none,
+// the name is not a label, or a record cannot be written.
+func SignedRecords(authority Domain, name string, signed []Signed, ttl uint32) (TXTRRset, error) {
+	if len(signed) == 0 {
+		return TXTRRset{}, recordError("there are no signatures to publish")
+	}
+	seen := map[string]bool{}
+	var values []string
+	for _, one := range signed {
+		if err := one.check(); err != nil {
+			return TXTRRset{}, err
+		}
+		if value := one.value(); !seen[value] {
+			seen[value] = true
+			values = append(values, value)
+		}
+	}
+	sort.Strings(values)
+	recordName, err := SigName(authority, name)
+	if err != nil {
+		return TXTRRset{}, err
+	}
+	return TXTRRset{Name: recordName, TTL: ttl, Values: values}, nil
+}
+
+// ParseSigned reads the record set at a signature name: one entry per build,
+// in a fixed order.
+//
+// A malformed signature record is an error. Values that are not signature
+// records are ignored.
+func ParseSigned(values []string) ([]Signed, error) {
+	byValue := map[string]Signed{}
+	for _, value := range values {
+		tags, err := parseTags(value)
+		if err != nil {
+			return nil, err
+		}
+		if tags == nil {
+			continue
+		}
+		kind, ok := tags["k"]
+		if !ok {
+			return nil, recordError("record without a k")
+		}
+		if kind != "sig" {
+			continue
+		}
+		for _, name := range []string{"u", "alg", "id", "at", "d", "s"} {
+			if _, ok := tags[name]; !ok {
+				return nil, recordError("signature record without %q", name)
+			}
+		}
+		if why := checkURI(tags["u"]); why != "" {
+			return nil, recordError("%s", why)
+		}
+		envelope := &Envelope{}
+		if envelope.Algorithm, err = ParseAlgorithm(tags["alg"]); err != nil {
+			return nil, recordError("signature record with an unknown algorithm")
+		}
+		if envelope.KeyID, err = ParseKeyID(tags["id"]); err != nil {
+			return nil, recordError("signature record with a malformed id")
+		}
+		if envelope.SignedAt, ok = parseTimestamp(tags["at"]); !ok {
+			return nil, recordError("signature record with a time that is not like 2026-12-14T15:04:05Z")
+		}
+		if envelope.Digest, err = ParseDigest(tags["d"]); err != nil {
+			return nil, recordError("signature record with a malformed digest")
+		}
+		if envelope.Signature, err = base64.StdEncoding.DecodeString(tags["s"]); err != nil {
+			return nil, recordError("signature record with a signature that is not base64")
+		}
+		one := Signed{URI: tags["u"], Envelope: envelope, Tags: map[string]string{}}
+		for name, value := range tags {
+			if !signedTags[name] {
+				one.Tags[name] = value
+			}
+		}
+		byValue[one.value()] = one
+	}
+	written := make([]string, 0, len(byValue))
+	for value := range byValue {
+		written = append(written, value)
+	}
+	sort.Strings(written)
+	signed := make([]Signed, 0, len(written))
+	for _, value := range written {
+		signed = append(signed, byValue[value])
+	}
+	return signed, nil
 }
