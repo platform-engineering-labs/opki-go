@@ -3,6 +3,19 @@
 Notable changes to opki-go, newest first. Versions follow [semantic versioning](https://semver.org);
 while the version is 0.x, a minor release may change the API.
 
+## v0.2.0 - 2026-12-21
+
+Follows the formats and rules of opki v0.2.0. Adds to the API; nothing that existed changes.
+
+- Repository records: a domain says where its repositories are. `Repo`, `RepoRecords`, `ParseRepos`
+  and `ResolveRepos`.
+- Signature records: a domain publishes signatures over the builds of a named file, with where each
+  build is and any other tags to pick one by. `Signed`, `SignedRecords`, `ParseSigned` and
+  `ResolveSigned`.
+- Both follow a domain's delegation and are published and pruned by `Plan` with the certificates.
+  Neither is part of a `DomainTrust`: a lookup returns a `Found` with its own expiry.
+- `resolver.Resolver` has `ResolveRepos` and `ResolveSigned`.
+
 ## v0.1.2 - 2026-12-21
 
 Follows the formats and rules of opki v0.1.2, which are those of v0.1.0.
