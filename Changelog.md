@@ -3,7 +3,9 @@
 Notable changes to opki-go, newest first. Versions follow [semantic versioning](https://semver.org);
 while the version is 0.x, a minor release may change the API.
 
-## Unreleased
+## v0.1.2 - 2026-12-21
+
+Follows the formats and rules of opki v0.1.2, which are those of v0.1.0.
 
 - `(*Error).ErrorCode()` returns the code as a string. It is the method the shared tooling in
   [pelz-go](https://github.com/platform-engineering-labs/pelz-go) reads a code through.
