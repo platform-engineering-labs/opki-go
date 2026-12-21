@@ -90,6 +90,10 @@ func (e *Error) Is(target error) bool {
 	return false
 }
 
+// ErrorCode returns the code as a string. It is the method shared tooling
+// reads a code through, whatever module the error comes from.
+func (e *Error) ErrorCode() string { return string(e.Code) }
+
 // Error lets a Code be used as an errors.Is target.
 func (c Code) Error() string { return string(c) }
 

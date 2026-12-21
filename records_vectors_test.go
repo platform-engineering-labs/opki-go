@@ -1,12 +1,12 @@
 package opki_test
 
 import (
-	"encoding/json"
-	"os"
 	"reflect"
 	"testing"
 
 	opki "github.com/platform-engineering-labs/opki-go"
+	pelz "github.com/platform-engineering-labs/pelz-go"
+	"github.com/platform-engineering-labs/pelz-go/vectortest"
 )
 
 type recordCase struct {
@@ -23,23 +23,13 @@ type recordCase struct {
 }
 
 func TestRecordVectors(t *testing.T) {
-	data, err := os.ReadFile("testdata/vectors/records.json")
-	if err != nil {
-		t.Fatal(err)
-	}
-	var cases []recordCase
-	if err := json.Unmarshal(data, &cases); err != nil {
-		t.Fatal(err)
-	}
-	if len(cases) < 40 {
-		t.Fatalf("only %d cases: the vector file looks truncated", len(cases))
-	}
-	for _, c := range cases {
-		t.Run(c.Kind+"/"+c.Name, func(t *testing.T) {
+	vectortest.Run(t, "testdata/vectors/records.json", 40,
+		func(c recordCase) string { return c.Kind + "/" + c.Name },
+		func(t *testing.T, c recordCase) {
 			switch c.Kind {
 			case "published":
 				got, err := opki.ParsePublished(opki.MustParseDomain(c.Subject), c.Values)
-				if code := outcome(err); code != c.Expect {
+				if code := pelz.Outcome(err); code != c.Expect {
 					t.Fatalf("got %q, want %q (error: %v)", code, c.Expect, err)
 				}
 				if err != nil {
@@ -57,7 +47,7 @@ func TestRecordVectors(t *testing.T) {
 					t.Fatal(err)
 				}
 				got, err := opki.ParseCert(id, c.Values)
-				if code := outcome(err); code != c.Expect {
+				if code := pelz.Outcome(err); code != c.Expect {
 					t.Fatalf("got %q, want %q (error: %v)", code, c.Expect, err)
 				}
 				if err == nil && !got.Equal(c.Result.Cert) {
@@ -67,12 +57,4 @@ func TestRecordVectors(t *testing.T) {
 				t.Fatalf("unknown kind %q", c.Kind)
 			}
 		})
-	}
-}
-
-func outcome(err error) string {
-	if err == nil {
-		return "ok"
-	}
-	return string(opki.CodeOf(err))
 }

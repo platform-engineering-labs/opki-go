@@ -3,6 +3,13 @@
 Notable changes to opki-go, newest first. Versions follow [semantic versioning](https://semver.org);
 while the version is 0.x, a minor release may change the API.
 
+## Unreleased
+
+- `(*Error).ErrorCode()` returns the code as a string. It is the method the shared tooling in
+  [pelz-go](https://github.com/platform-engineering-labs/pelz-go) reads a code through.
+- The vector tests use the harness from pelz-go. The vectors are unchanged. This adds pelz-go to
+  `go.mod`; nothing outside the tests imports it.
+
 ## v0.1.1 - 2026-12-19
 
 No change to the library.

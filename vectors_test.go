@@ -3,11 +3,12 @@ package opki_test
 import (
 	"encoding/base64"
 	"encoding/json"
-	"os"
 	"testing"
 	"time"
 
 	opki "github.com/platform-engineering-labs/opki-go"
+	pelz "github.com/platform-engineering-labs/pelz-go"
+	"github.com/platform-engineering-labs/pelz-go/vectortest"
 )
 
 // The vectors are shared with the Rust implementation, which generates them.
@@ -26,47 +27,34 @@ type verifyCase struct {
 	Expect             string           `json:"expect"`
 }
 
-func (c *verifyCase) run() (string, error) {
+func (c *verifyCase) run() error {
 	publisher, err := opki.ParseDomain(c.Publisher)
 	if err != nil {
-		return string(opki.CodeOf(err)), err
+		return err
 	}
 	envelope, err := opki.ParseEnvelope(c.Envelope)
 	if err != nil {
-		return string(opki.CodeOf(err)), err
+		return err
 	}
 	artifact, err := base64.StdEncoding.DecodeString(c.ArtifactB64)
 	if err != nil {
-		return "", err
+		return err
 	}
 	policy := opki.VerifyPolicy{Now: c.Now, MaxClockSkew: time.Duration(c.MaxClockSkewSecs) * time.Second}
 	if c.MaxTrustAgeSeconds != nil {
 		policy.MaxTrustAge = time.Duration(*c.MaxTrustAgeSeconds) * time.Second
 	}
-	if _, err := opki.VerifyDigest(opki.DigestOf(artifact), envelope, publisher, &c.Trust, policy); err != nil {
-		return string(opki.CodeOf(err)), err
-	}
-	return "ok", nil
+	_, err = opki.VerifyDigest(opki.DigestOf(artifact), envelope, publisher, &c.Trust, policy)
+	return err
 }
 
 func TestVerifyVectors(t *testing.T) {
-	data, err := os.ReadFile("testdata/vectors/verify.json")
-	if err != nil {
-		t.Fatal(err)
-	}
-	var cases []verifyCase
-	if err := json.Unmarshal(data, &cases); err != nil {
-		t.Fatal(err)
-	}
-	if len(cases) < 40 {
-		t.Fatalf("only %d cases: the vector file looks truncated", len(cases))
-	}
-	for _, c := range cases {
-		t.Run(c.Name, func(t *testing.T) {
-			got, err := c.run()
-			if got != c.Expect {
+	vectortest.Run(t, "testdata/vectors/verify.json", 40,
+		func(c verifyCase) string { return c.Name },
+		func(t *testing.T, c verifyCase) {
+			err := c.run()
+			if got := pelz.Outcome(err); got != c.Expect {
 				t.Errorf("got %q, want %q (error: %v)", got, c.Expect, err)
 			}
 		})
-	}
 }
