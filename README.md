@@ -163,8 +163,26 @@ The URI of a repository and the tags of a build mean nothing to opki: they are f
 them. The signature covers the file, not the record, so the location and the tags are to be trusted
 as far as the zone they were read from.
 
-To publish them, add `RepoRecords` and `SignedRecords` to what `Plan` is given. Leaving a build out
-withdraws it.
+They are published apart from a PKI's certificates, by whoever has them to publish: a pipeline
+that holds a signing key and no more of the PKI publishes the builds it has signed.
+
+```go
+// the builds that were just signed: one at a URI takes the place of the one that was there
+changes, err := opki.PlanSigned(ctx, backend, domain, "ops", builds, 300)
+// a build that is withdrawn, by where it was
+changes, err = opki.PlanWithdrawn(ctx, backend, domain, "ops", []string{uri})
+// repositories that are added, and by name those that are removed
+changes, err = opki.PlanRepos(ctx, backend, domain, add, []string{"old"}, 300)
+```
+
+Each reads and changes its own record set and nothing else. `Plan` makes a zone match a PKI, and
+would delete records it was not given: `OnlyCertificates` takes those of signatures and
+repositories out of what it plans, so that publishing a PKI leaves them as they are.
+
+## Versions
+
+The version is [opki](https://github.com/platform-engineering-labs/opki)'s: from v0.5.0 the two
+are released with one number, which is the same formats and rules in both.
 
 ## Development
 

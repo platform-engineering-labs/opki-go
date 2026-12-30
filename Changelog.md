@@ -3,6 +3,27 @@
 Notable changes to opki-go, newest first. Versions follow [semantic versioning](https://semver.org);
 while the version is 0.x, a minor release may change the API.
 
+## v0.5.0 - 2026-12-30
+
+**The version is opki's from here on:** the two are released with one number, which is the same
+formats and rules in both, held to the same test vectors. There is no v0.3 or v0.4: they were
+passed over to bring the two into step.
+
+Follows opki v0.5.0, whose library has had one change since v0.2.0: signatures and repositories
+are published apart from a PKI (opki v0.3.0). Adds to the API; nothing that existed changes.
+
+- `PlanSigned` works out what publishes the builds that were just signed at a name, with nothing
+  else touched: a build at a URI takes the place of the one that was there.
+- `PlanWithdrawn` works out what withdraws the builds at given URIs.
+- `PlanRepos` works out what adds repositories to a domain's records, and removes those of given
+  names.
+- `OnlyCertificates` takes the signature and repository records out of what `Plan` gives, so that
+  making a zone match a PKI neither writes nor deletes them.
+
+opki's later releases changed its command and its `opki.pkl`, which this library has no
+counterpart of: the TTLs it publishes with by default are the command's, and a TTL is given to
+each function here.
+
 ## v0.2.0 - 2026-12-21
 
 Follows the formats and rules of opki v0.2.0. Adds to the API; nothing that existed changes.
