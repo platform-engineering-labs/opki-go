@@ -3,6 +3,11 @@
 Notable changes to opki-go, newest first. Versions follow [semantic versioning](https://semver.org);
 while the version is 0.x, a minor release may change the API.
 
+## v0.6.0 - 2026-12-31
+
+No change to the library. opki's command line is laid out for a person at a terminal, and the
+two keep one version.
+
 ## v0.5.0 - 2026-12-30
 
 **The version is opki's from here on:** the two are released with one number, which is the same
