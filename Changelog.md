@@ -3,6 +3,18 @@
 Notable changes to opki-go, newest first. Versions follow [semantic versioning](https://semver.org);
 while the version is 0.x, a minor release may change the API.
 
+## v0.7.0 - 2026-12-31
+
+Follows opki's unreleased additions to its library. Adds to the API; nothing that existed changes.
+
+Added, for a signature that is kept in a format other than opki's envelope:
+
+- **`VerifyChain`** checks that a key is that of a signer certified for a publisher when it
+  signed: the steps of the verification algorithm that find the chain in a snapshot, check
+  it and check the times, without the envelope's own. `VerifyDigest` does as it did.
+- **`Certificate.VerifySignature`** checks a signature over bytes under a certificate's
+  key, in the encoding `PrivateKey.Sign` gives.
+
 ## v0.6.0 - 2026-12-31
 
 No change to the library. opki's command line is laid out for a person at a terminal, and the

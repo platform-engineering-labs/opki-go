@@ -34,16 +34,11 @@ type Verified struct {
 	SignedAt time.Time
 }
 
-// VerifyDigest verifies that envelope is a signature over digest by a signer
-// certified for publisher, using only what is in trust.
-//
-// It reads no clock and does no I/O. It does not decide whether publisher is
-// one the caller should accept; that is the caller's question.
-func VerifyDigest(digest Digest, envelope *Envelope, publisher Domain, trust *DomainTrust, policy VerifyPolicy) (*Verified, error) {
-	// 1. the envelope is about this artifact, and the snapshot about this publisher
-	if envelope.Digest != digest {
-		return nil, errorf(CodeDigestMismatch, "the signature is for a different artifact")
-	}
+// chain finds the chain of the signer whose key is keyID in trust, and checks
+// that it is one for publisher: steps 2 to 4 of the verification algorithm,
+// after the snapshot is seen to be the publisher's. It returns the signer, the
+// issuer and the root, in that order.
+func chain(keyID KeyID, publisher Domain, trust *DomainTrust) ([]*Certificate, error) {
 	if trust.Domain != publisher {
 		return nil, errorf(CodeTrustDomainMismatch, "the trust snapshot is for %s, not %s", trust.Domain, publisher)
 	}
@@ -59,7 +54,7 @@ func VerifyDigest(digest Digest, envelope *Envelope, publisher Domain, trust *Do
 		}
 		return cert, nil
 	}
-	signer, err := find(RoleSigner, envelope.KeyID)
+	signer, err := find(RoleSigner, keyID)
 	if err != nil {
 		return nil, err
 	}
@@ -74,10 +69,10 @@ func VerifyDigest(digest Digest, envelope *Envelope, publisher Domain, trust *Do
 	if !trust.HasRoot(root.KeyID()) {
 		return nil, errorf(CodeRootNotListed, "root %s is not in the domain's root list", root.KeyID())
 	}
-	chain := []*Certificate{signer, issuer, root}
+	certs := []*Certificate{signer, issuer, root}
 
 	// 3. every certificate names the publisher (the profile itself was checked at parse time)
-	for _, cert := range chain {
+	for _, cert := range certs {
 		if cert.Domain() != publisher {
 			return nil, errorf(CodePublisherMismatch, "the %s certificate belongs to %s, not to publisher %s", cert.Role(), cert.Domain(), publisher)
 		}
@@ -93,29 +88,81 @@ func VerifyDigest(digest Digest, envelope *Envelope, publisher Domain, trust *Do
 	if err := signer.VerifyIssuedBy(issuer); err != nil {
 		return nil, err
 	}
+	return certs, nil
+}
 
-	// 5. the envelope's algorithm is the signer's
-	if envelope.Algorithm != signer.Algorithm() {
-		return nil, errorf(CodeAlgorithmMismatch, "the envelope says %s but the signer's key is %s", envelope.Algorithm, signer.Algorithm())
-	}
-
+// timely checks that a chain was valid at signedAt, which is not in the
+// future, and that trust is fresh: steps 6 and 7 of the verification algorithm.
+func timely(certs []*Certificate, signedAt time.Time, trust *DomainTrust, policy VerifyPolicy) error {
 	// 6. validity at the time of signing, which must not be in the future
-	if envelope.SignedAt.After(policy.Now.Add(policy.MaxClockSkew)) {
-		return nil, errorf(CodeSignedInFuture, "the signature is dated in the future")
+	if signedAt.After(policy.Now.Add(policy.MaxClockSkew)) {
+		return errorf(CodeSignedInFuture, "the signature is dated in the future")
 	}
-	for _, cert := range chain {
-		if !cert.IsValidAt(envelope.SignedAt) {
-			return nil, errorf(CodeNotValidAtSigning, "the %s certificate %q was not valid at the time of signing", cert.Role(), cert.Name())
+	for _, cert := range certs {
+		if !cert.IsValidAt(signedAt) {
+			return errorf(CodeNotValidAtSigning, "the %s certificate %q was not valid at the time of signing", cert.Role(), cert.Name())
 		}
 	}
 
 	// 7. the snapshot is fresh
 	if policy.MaxTrustAge > 0 {
 		if policy.Now.Sub(trust.FetchedAt) > policy.MaxTrustAge {
-			return nil, errorf(CodeTrustTooOld, "the trust snapshot is older than the allowed maximum age")
+			return errorf(CodeTrustTooOld, "the trust snapshot is older than the allowed maximum age")
 		}
 	} else if policy.Now.After(trust.ExpiresAt) {
-		return nil, errorf(CodeTrustExpired, "the trust snapshot has expired")
+		return errorf(CodeTrustExpired, "the trust snapshot has expired")
+	}
+	return nil
+}
+
+// VerifyChain verifies that the key keyID is that of a signer certified for
+// publisher when it signed at signedAt, using only what is in trust.
+//
+// This is the verification algorithm without what belongs to opki's own
+// envelope: the steps that find the chain in the snapshot, check it and check
+// the times (2, 3, 4, 6 and 7), for a signature that is kept in another
+// format. The caller checks that signature itself, under the key of the
+// signer this returns, with [Certificate.VerifySignature], and checks that its
+// algorithm is that key's.
+//
+// It reads no clock and does no I/O.
+func VerifyChain(keyID KeyID, signedAt time.Time, publisher Domain, trust *DomainTrust, policy VerifyPolicy) (*Verified, error) {
+	certs, err := chain(keyID, publisher, trust)
+	if err != nil {
+		return nil, err
+	}
+	if err := timely(certs, signedAt, trust, policy); err != nil {
+		return nil, err
+	}
+	return &Verified{Publisher: publisher, Signer: certs[0], Issuer: certs[1], Root: certs[2], SignedAt: signedAt}, nil
+}
+
+// VerifyDigest verifies that envelope is a signature over digest by a signer
+// certified for publisher, using only what is in trust.
+//
+// It reads no clock and does no I/O. It does not decide whether publisher is
+// one the caller should accept; that is the caller's question.
+func VerifyDigest(digest Digest, envelope *Envelope, publisher Domain, trust *DomainTrust, policy VerifyPolicy) (*Verified, error) {
+	// 1. the envelope is about this artifact, and the snapshot about this publisher
+	if envelope.Digest != digest {
+		return nil, errorf(CodeDigestMismatch, "the signature is for a different artifact")
+	}
+
+	// 2 to 4. the chain, found by key id
+	certs, err := chain(envelope.KeyID, publisher, trust)
+	if err != nil {
+		return nil, err
+	}
+	signer, issuer, root := certs[0], certs[1], certs[2]
+
+	// 5. the envelope's algorithm is the signer's
+	if envelope.Algorithm != signer.Algorithm() {
+		return nil, errorf(CodeAlgorithmMismatch, "the envelope says %s but the signer's key is %s", envelope.Algorithm, signer.Algorithm())
+	}
+
+	// 6 and 7. the times
+	if err := timely(certs, envelope.SignedAt, trust, policy); err != nil {
+		return nil, err
 	}
 
 	// 8. the signature itself

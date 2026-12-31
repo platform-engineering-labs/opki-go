@@ -348,6 +348,21 @@ func (c *Certificate) MatchesKey(key *PrivateKey) bool {
 	return bytes.Equal(c.publicKeyDER, key.publicKeyDER)
 }
 
+// VerifySignature checks that signature is one over message by the certified
+// key, in the encoding [PrivateKey.Sign] gives: 64 bytes for Ed25519,
+// fixed-width r || s (64 bytes) for ECDSA P-256, and modulus-length bytes for
+// RSA.
+//
+// This is for a signature that is kept in a format other than opki's envelope,
+// by a signer whose chain was checked with [VerifyChain]. It says nothing of
+// the certificate itself.
+func (c *Certificate) VerifySignature(message, signature []byte) error {
+	if !c.publicKey.verify(message, signature) {
+		return errorf(CodeBadSignature, "the signature does not verify")
+	}
+	return nil
+}
+
 // Equal reports whether two certificates are byte-for-byte the same.
 func (c *Certificate) Equal(other *Certificate) bool {
 	return c != nil && other != nil && bytes.Equal(c.x509.Raw, other.x509.Raw)
